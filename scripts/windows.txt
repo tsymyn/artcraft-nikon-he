@@ -5,7 +5,7 @@ Nikon HE / HE* converter for Windows x64
 2. Double-click he-bridge.exe. No install, administrator rights or internet needed.
 3. Paste or drag the folder of trusted camera originals into the console and press Enter.
 4. Check the scan counts. Choose 1 to try one image, A for all or Enter to exit.
-5. Paste a separate output folder, e.g. D:\Nikon-DNG. Subfolders are mirrored.
+5. Paste a subfolder or separate output folder, e.g. D:\Nikon-DNG. Subfolders are mirrored.
 6. Open the DNGs in PhotoCraft or LightCraft. Keep your NEFs as originals.
 
 Run again with A and the same output after testing one. Existing DNGs are

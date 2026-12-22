@@ -4,6 +4,14 @@ An experimental offline converter for **trusted, camera-original NEFs**. It writ
 
 Tested on Apple Silicon with Nikon Z8, Z9 and Z f samples. Both installed app CLIs developed both Z8 variants. See [measurements and limits](PROJECT_STATUS.md) and [architecture and licensing](RESEARCH.md).
 
+## Standalone apps
+
+**Windows x64** — Download the Nikon-HE-Windows-x64 artifact from a successful [Windows build](https://github.com/tsymyn/artcraft-nikon-he/actions/workflows/windows.yml) while signed into GitHub. Extract the entire ZIP. Double-click **he-bridge.exe**, enter the folder of camera originals and choose **1** to try one file or **A** for all. Enter a dedicated output folder. The program writes a local text report there. No Python, WSL or developer tools required.
+
+**Mac** — Open **Mosaic.app**, choose Originals, then **Use DNGs subfolder** or choose another destination. Try First File before Convert All. Show Output opens Finder. Developers can build the Apple Silicon bundle and ZIP in Downloads with `./script/build_and_run.sh --package` on a Mac with Xcode and the tools below. Run the folder regression with `swift test -c release`.
+
+Both packages run offline. The output can be a subfolder of the source. The source itself and its ancestors are refused. Existing DNGs are skipped, so a trial can be followed by a full conversion to the same destination. Use a new destination to retest. A synced output folder may be uploaded by your own cloud sync software. Use a local unsynced destination for private testing. Allow 20–30 GB for around 300 Z8 photos, depending on content. The Windows binaries are unsigned and the local Mac build is ad-hoc signed and unnotarized. Use only trusted camera originals. Packages include LibRaw's two tools, source and notices.
+
 ## Build and use
 
 From the repository root on macOS or Linux with Git, Bash, Rust stable (tested on 1.100), Make, C++17, zlib development files and Python 3.10+ for scripts, run
@@ -37,4 +45,4 @@ python3 scripts/batch.py "/path/to/source"
 python3 scripts/batch.py "/path/to/source" --out "/path/to/separate-output"
 ```
 
-The first command only counts recognized HE variants and groups other files separately. The second converts sequentially, mirrors relative paths and skips existing outputs. Use a dedicated output folder outside the originals and keep both outside Git. There is no upload step. On Windows, try WSL2 with both build and conversion inside Linux, using mounted paths like `/mnt/s/Photos`. Native Windows builds and WSL drive mappings are unverified.
+The first command only counts recognized HE variants and groups other files separately. The second converts sequentially, mirrors relative paths and skips existing outputs. Use a dedicated output folder outside the originals and keep both outside Git. There is no upload step. This optional Python script requires a destination outside the source tree. The standalone apps also support nested destinations.

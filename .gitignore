@@ -12,3 +12,8 @@
 *.tif
 *.log
 __pycache__/
+
+/Downloads/
+/.build/
+/portable/
+/.codex/

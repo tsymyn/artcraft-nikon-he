@@ -51,7 +51,7 @@ fn collect(root: &Path) -> Result<Vec<PathBuf>> {
     Ok(files)
 }
 
-// Resolve the nearest existing ancestor before creating any output directory.
+// Allow a dedicated DNG subfolder. Never write directly to the source or its ancestors.
 fn output_dir(root: &Path, path: &Path) -> Result<PathBuf> {
     let absolute = std::path::absolute(path)?;
     if absolute
@@ -60,17 +60,10 @@ fn output_dir(root: &Path, path: &Path) -> Result<PathBuf> {
     {
         return Err("Use a full destination path without '..'".into());
     }
-    let mut existing = absolute.as_path();
-    while !existing.try_exists()? {
-        existing = existing.parent().ok_or("Missing output drive")?
-    }
-    if existing.canonicalize()?.starts_with(root) {
-        return Err("Choose a destination outside the source folder".into());
-    }
     fs::create_dir_all(&absolute)?;
     let dest = absolute.canonicalize()?;
-    if dest.starts_with(root) || root.starts_with(&dest) {
-        return Err("Choose a separate output tree".into());
+    if root.starts_with(&dest) {
+        return Err("Choose a subfolder or a separate output folder".into());
     }
     Ok(dest)
 }
@@ -136,19 +129,27 @@ pub fn interactive() -> Result<()> {
     if selected.is_empty() {
         return Ok(());
     }
-    match prompt("Choose 1 for one file, A for all, or Enter to exit:")?
+    let first_only = match prompt("Choose 1 for one file, A for all, or Enter to exit:")?
         .to_ascii_lowercase()
         .as_str()
     {
-        "1" => selected.truncate(1),
-        "a" => {}
+        "1" => true,
+        "a" => false,
         _ => return Ok(()),
-    }
-    let output = prompt("Paste a separate output folder (existing DNGs will be skipped):")?;
+    };
+    let output =
+        prompt("Paste a DNG subfolder or separate output folder (existing DNGs will be skipped):")?;
     if output.is_empty() {
         return Ok(());
     }
     let dest = output_dir(&root, Path::new(&output))?;
+    selected.retain(|(path, _, _)| !path.starts_with(&dest));
+    if first_only {
+        selected.truncate(1);
+    }
+    if selected.is_empty() {
+        return Err("All matching NEFs are inside the output folder".into());
+    }
     let (mut log, report) = tempfile::Builder::new()
         .prefix("HE-report-")
         .suffix(".txt")
