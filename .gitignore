@@ -5,3 +5,10 @@
 *.pgm
 *.dng
 .DS_Store
+
+*.[Nn][Ee][Ff]
+*.[Dd][Nn][Gg]
+*.jpg
+*.tif
+*.log
+__pycache__/

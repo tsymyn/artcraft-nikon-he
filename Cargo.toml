@@ -1,0 +1,10 @@
+[package]
+name = "he-bridge"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+craft-raw = { path = ".research/craft-libs/crates/raw", default-features = false, features = ["nef","dng"] }
+craft-tiff = { path = ".research/craft-libs/crates/tiff" }
+tempfile = "3"
