@@ -1,0 +1,7 @@
+.research/
+/target/
+*.NEF
+*.nef
+*.pgm
+*.dng
+.DS_Store
