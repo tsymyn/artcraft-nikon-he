@@ -1,4 +1,5 @@
 //! Offline bridge for trusted Nikon files. Never change the file on disk.
+mod batch;
 use craft_raw::{RawData, RawImage};
 use craft_tiff::{ByteOrder, Ifd, Tiff, makernote};
 use std::{
@@ -28,7 +29,7 @@ fn field(ifd: &Ifd, tag: u16, size: usize) -> Result<usize> {
     Ok(e.offset.try_into()?)
 }
 
-fn inspect(bytes: &[u8]) -> Result<Strip> {
+fn inspect(bytes: &[u8], verbose: bool) -> Result<Strip> {
     let t = Tiff::parse(bytes)?;
     let root = t.ifds.first().ok_or("no root")?;
     let make = root.string(271).unwrap_or_default();
@@ -59,12 +60,14 @@ fn inspect(bytes: &[u8]) -> Result<Strip> {
     let data = bytes
         .get(offset..offset.checked_add(count).ok_or("strip overflow")?)
         .ok_or("truncated NEF strip")?;
-    println!(
-        "{model} mode={mode} {width}x{height} bits={:?} ISO={:?} orientation={:?}",
-        raw.u32(258),
-        t.exif().and_then(|e| e.u32(34855)),
-        root.u32(274)
-    );
+    if verbose {
+        println!(
+            "{model} mode={mode} {width}x{height} bits={:?} ISO={:?} orientation={:?}",
+            raw.u32(258),
+            t.exif().and_then(|e| e.u32(34855)),
+            root.u32(274)
+        );
+    }
     if !matches!(mode, 13 | 14) || !data.starts_with(&[255, 16, 255, 80]) {
         return Err("not a recognized HE/HE* stream".into());
     }
@@ -94,10 +97,19 @@ fn inspect(bytes: &[u8]) -> Result<Strip> {
 }
 
 fn tool(name: &str) -> PathBuf {
+    if let Ok(exe) = env::current_exe() {
+        let sibling = exe.with_file_name(format!("{name}{}", env::consts::EXE_SUFFIX));
+        if sibling.is_file() {
+            return sibling;
+        }
+    }
     let dir = env::var_os("LIBRAW_BIN")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(".research/LibRaw/bin"));
-    dir.join(format!("{name}{}", env::consts::EXE_SUFFIX))
+    env::current_dir()
+        .unwrap_or_default()
+        .join(dir)
+        .join(format!("{name}{}", env::consts::EXE_SUFFIX))
 }
 
 fn unpack(mut bytes: Vec<u8>, s: &Strip) -> Result<RawImage> {
@@ -107,7 +119,8 @@ fn unpack(mut bytes: Vec<u8>, s: &Strip) -> Result<RawImage> {
     let now = Instant::now();
     let status = Command::new(tool("unprocessed_raw"))
         .arg("-q")
-        .arg(&input)
+        .current_dir(dir.path())
+        .arg("input.NEF")
         .status()?;
     if !status.success() {
         return Err("LibRaw failed".into());
@@ -156,7 +169,8 @@ fn unpack(mut bytes: Vec<u8>, s: &Strip) -> Result<RawImage> {
     }
     let info = Command::new(tool("raw-identify"))
         .arg("-v")
-        .arg(&input)
+        .current_dir(dir.path())
+        .arg("input.NEF")
         .output()?;
     if !info.status.success() {
         return Err("metadata lookup failed".into());
@@ -209,17 +223,7 @@ fn camera_matrix(text: &str) -> Result<[[f64; 3]; 3]> {
     Ok(matrix)
 }
 
-fn run() -> Result<()> {
-    let start = Instant::now();
-    let args: Vec<_> = env::args_os().skip(1).collect();
-    if args.len() != 2 {
-        return Err(
-            "usage: he-bridge INPUT.NEF OUTPUT.dng | --inspect INPUT.NEF | --control INPUT.NEF"
-                .into(),
-        );
-    }
-    let check = args[0] == "--inspect" || args[0] == "--control";
-    let path = Path::new(&args[usize::from(check)]);
+fn read_nef(path: &Path) -> Result<Vec<u8>> {
     let file = fs::File::open(path)?;
     const MAX: u64 = 128 * 1024 * 1024;
     if !file.metadata()?.is_file() || file.metadata()?.len() > MAX {
@@ -230,6 +234,23 @@ fn run() -> Result<()> {
     if bytes.len() as u64 > MAX {
         return Err("input too large".into());
     }
+    Ok(bytes)
+}
+fn run() -> Result<()> {
+    let start = Instant::now();
+    let args: Vec<_> = env::args_os().skip(1).collect();
+    if args.is_empty() {
+        return batch::interactive();
+    }
+    if args.len() != 2 {
+        return Err(
+            "usage: he-bridge INPUT.NEF OUTPUT.dng | --inspect INPUT.NEF | --control INPUT.NEF"
+                .into(),
+        );
+    }
+    let check = args[0] == "--inspect" || args[0] == "--control";
+    let path = Path::new(&args[usize::from(check)]);
+    let bytes = read_nef(path)?;
     if args[0] == "--control" {
         let raw = craft_raw::decode(&bytes)?;
         println!(
@@ -242,12 +263,15 @@ fn run() -> Result<()> {
         );
         return Ok(());
     }
-    let s = inspect(&bytes)?;
+    let s = inspect(&bytes, true)?;
     println!("{} {}", s.model, if s.mode == 13 { "HE" } else { "HE*" });
     if check {
         return Ok(());
     }
     let out = Path::new(&args[1]);
+    convert(bytes, &s, out, start)
+}
+fn convert(bytes: Vec<u8>, s: &Strip, out: &Path, start: Instant) -> Result<()> {
     if out
         .extension()
         .is_none_or(|x| !x.eq_ignore_ascii_case("dng"))
@@ -255,7 +279,7 @@ fn run() -> Result<()> {
     {
         return Err("choose a new .dng output path".into());
     }
-    let raw = unpack(bytes, &s)?;
+    let raw = unpack(bytes, s)?;
     let dng = craft_raw::write_dng(&raw, &Default::default())?;
     let decoded = craft_raw::decode(&dng)?;
     let (RawData::U16(a), RawData::U16(b)) = (&raw.data, &decoded.data) else {
@@ -305,8 +329,14 @@ fn run() -> Result<()> {
     Ok(())
 }
 fn main() {
-    if let Err(e) = run() {
+    let result = run();
+    if let Err(e) = &result {
         eprintln!("{e}");
+    }
+    if env::args_os().len() == 1 {
+        let _ = batch::prompt("Press Enter to close.");
+    }
+    if result.is_err() {
         std::process::exit(1)
     }
 }
@@ -323,7 +353,7 @@ mod tests {
             b"MM\0*\0\0\0\x08\0\0\0\0\0\0",
             b"\xff\xd8\xff\xd9",
         ] {
-            assert!(inspect(bytes).is_err());
+            assert!(inspect(bytes, false).is_err());
         }
     }
 

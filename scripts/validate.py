@@ -1,11 +1,12 @@
 """Regression tests on local verified fixtures. Run fixtures.py first."""
 from pathlib import Path
 from tempfile import TemporaryDirectory
+import os
 import subprocess
 import sys
 import struct
 
-exe = Path("target/release/he-bridge")
+exe = Path(os.environ.get("HE_TEST_EXE", "target/release/he-bridge"))
 def run(*args, success=True, timed=False):
     command = [exe, *args]
     if timed and sys.platform == "darwin" and "--measure" in sys.argv:

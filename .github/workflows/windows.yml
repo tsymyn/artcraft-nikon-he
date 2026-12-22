@@ -1,0 +1,53 @@
+name: Portable Windows x64
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/windows-portable, main]
+    paths: ['src/**', 'Cargo.*', 'scripts/windows*', '.github/workflows/windows.yml']
+permissions:
+  contents: read
+jobs:
+  portable:
+    runs-on: windows-2022
+    timeout-minutes: 25
+    env:
+      RUSTFLAGS: -C target-feature=+crt-static
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: storytold/craft-libs
+          ref: 7570a24850de82aa5e8537f10a01f957f8fc8dd6
+          path: .research/craft-libs
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: LibRaw/LibRaw
+          ref: 2dba47617082c23ac149d4840457c468f0f5e632
+          path: .research/LibRaw
+          persist-credentials: false
+      - name: Build x64 tools with static runtimes
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
+          pushd .research\LibRaw
+          nmake /f Makefile.msvc "COPT=/EHsc /MT /I. /DWIN32 /O2 /W0 /nologo /std:c++17" "LINKLIB=lib\libraw_static.lib" "CFLAGS2=/DLIBRAW_NODLL" bin\unprocessed_raw.exe bin\raw-identify.exe || exit /b 1
+          popd
+          cargo build --locked --release || exit /b 1
+          cargo test --locked --release || exit /b 1
+          for %%F in (target\release\he-bridge.exe .research\LibRaw\bin\unprocessed_raw.exe .research\LibRaw\bin\raw-identify.exe) do dumpbin /dependents %%F >> imports.txt
+          type imports.txt
+      - name: Assemble portable folder with notices
+        run: python scripts/windows.py
+      - name: Get checksum-pinned public fixtures
+        run: python scripts/fixtures.py
+      - name: Verify packaged executables on real Nikon files
+        run: python scripts/windows_test.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Nikon-HE-Windows-x64
+          path: portable/
+          if-no-files-found: error
+          retention-days: 30
