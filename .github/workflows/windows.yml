@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [feature/windows-portable, main]
-    paths: ['src/**', 'Cargo.*', 'scripts/windows*', '.github/workflows/windows.yml']
+    paths: ['src/**', 'Cargo.*', 'scripts/windows*', 'scripts/notices.py', '.github/workflows/windows.yml']
 permissions:
   contents: read
 jobs:
